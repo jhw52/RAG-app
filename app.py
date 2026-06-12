@@ -277,7 +277,7 @@ def infer_knowledge_keyword(path: Path) -> str:
         ("LangChain", ["langchain"]),
         ("ChromaDB", ["chroma"]),
         ("Streamlit", ["streamlit", "file_uploader"]),
-        ("RAG论文", ["paper", "papers", "论文"]),
+        ("RAG", ["paper", "papers", "论文"]),
         ("RAG", ["rag"]),
     ]
     for keyword, patterns in filename_rules:
@@ -289,7 +289,7 @@ def infer_knowledge_keyword(path: Path) -> str:
         ("LangChain", ["langchain"]),
         ("ChromaDB", ["chromadb", "向量数据库", "vector database"]),
         ("Streamlit", ["streamlit", "file_uploader", "上传组件"]),
-        ("RAG论文", ["flashrag", "arxiv", "survey", "论文"]),
+        ("RAG", ["flashrag", "arxiv", "survey", "论文"]),
         ("RAG", ["rag", "检索增强生成", "embedding", "prompt", "文本切分"]),
         ("Ollama", ["ollama", "qwen", "deepseek", "本地模型", "大模型部署"]),
     ]
@@ -306,7 +306,7 @@ def summarize_knowledge(source_files: list[Path]) -> tuple[list[str], list[tuple
         if keyword not in seen_keywords:
             seen_keywords.append(keyword)
 
-    preferred_order = ["RAG", "Ollama", "LangChain", "ChromaDB", "Streamlit", "RAG论文", "文档资料"]
+    preferred_order = ["RAG", "Ollama", "LangChain", "ChromaDB", "Streamlit", "文档资料"]
     ordered_keywords = [
         keyword for keyword in preferred_order
         if keyword in seen_keywords
@@ -343,7 +343,6 @@ st.markdown(
 
 st.title("RAG专业文档问答")
 st.caption("基于 Conda + Python + LangChain + ChromaDB + Streamlit + Ollama")
-st.info("当前问答模式：Prompt Engineering 优化 RAG。基础 RAG 与非 RAG 方案保留在评测模块中作为对照组。")
 
 with st.sidebar:
     st.header("知识库管理")
