@@ -144,13 +144,19 @@ def format_record_markdown(record: dict) -> str:
         "",
         f"- 时间：{record['created_at']}",
         "",
+    ]
+    if record.get("warnings"):
+        lines.extend(["### 运行提示", ""])
+        lines.extend(f"- {warning}" for warning in record["warnings"])
+        lines.append("")
+    lines.extend([
         "### 回答",
         "",
         record["answer"],
         "",
         "### 引用片段",
         "",
-    ]
+    ])
     for source in record["sources"]:
         lines.extend(
             [
@@ -168,11 +174,17 @@ def format_record_text(record: dict) -> str:
         f"问题 {record['index']}：{record['question']}",
         f"时间：{record['created_at']}",
         "",
+    ]
+    if record.get("warnings"):
+        lines.append("运行提示：")
+        lines.extend(f"- {warning}" for warning in record["warnings"])
+        lines.append("")
+    lines.extend([
         "回答：",
         record["answer"],
         "",
         "引用片段：",
-    ]
+    ])
     for source in record["sources"]:
         lines.extend(
             [
@@ -210,6 +222,10 @@ def export_answers(records: list[dict], file_format: str, save_dir: Path) -> Pat
     for record in records:
         doc.add_heading(f"问题 {record['index']}: {record['question']}", level=2)
         doc.add_paragraph(f"时间：{record['created_at']}")
+        if record.get("warnings"):
+            doc.add_heading("运行提示", level=3)
+            for warning in record["warnings"]:
+                doc.add_paragraph(warning, style="List Bullet")
         doc.add_heading("回答", level=3)
         doc.add_paragraph(record["answer"])
         doc.add_heading("引用片段", level=3)
@@ -416,6 +432,7 @@ if st.button("开始问答", type="primary"):
                 "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "question": question.strip(),
                 "answer": result["answer"],
+                "warnings": result.get("warnings", []),
                 "sources": [
                     source_to_dict(doc, index)
                     for index, doc in enumerate(result["sources"], start=1)
@@ -429,6 +446,9 @@ if st.button("开始问答", type="primary"):
 
 if st.session_state.qa_history:
     latest_record = st.session_state.qa_history[-1]
+    for warning in latest_record.get("warnings", []):
+        st.warning(warning)
+
     st.subheader("回答")
     st.write(latest_record["answer"])
 
@@ -460,6 +480,8 @@ if st.session_state.qa_history:
                 with st.expander(
                     f"问题 {record['index']} | {record['created_at']} | {record['question']}"
                 ):
+                    for warning in record.get("warnings", []):
+                        st.warning(warning)
                     st.write(record["answer"])
                     render_sources(record["sources"], use_expanders=False)
             with action_col:

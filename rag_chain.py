@@ -110,14 +110,21 @@ def fallback_keyword_search(question: str, top_k: int) -> list[Document]:
     return [doc for doc in ranked[:top_k] if lexical_score(question, doc.page_content) > 0]
 
 
-def retrieve_documents(question: str, top_k: int) -> list[Document]:
+def retrieve_documents_with_warnings(question: str, top_k: int) -> tuple[list[Document], list[str]]:
+    warnings = []
     try:
         vectorstore = get_vectorstore()
         vector_docs = vectorstore.similarity_search(question, k=top_k)
-    except Exception:
-        return fallback_keyword_search(question, top_k)
+    except Exception as exc:
+        warnings.append(f"向量检索失败，已降级为关键词检索：{exc}")
+        return fallback_keyword_search(question, top_k), warnings
 
-    keyword_docs = fallback_keyword_search(question, top_k)
+    try:
+        keyword_docs = fallback_keyword_search(question, top_k)
+    except Exception as exc:
+        warnings.append(f"关键词补充检索失败，已仅使用向量检索结果：{exc}")
+        keyword_docs = []
+
     merged = []
     seen = set()
     for doc in keyword_docs + vector_docs:
@@ -129,7 +136,12 @@ def retrieve_documents(question: str, top_k: int) -> list[Document]:
         if key not in seen:
             seen.add(key)
             merged.append(doc)
-    return merged[:top_k]
+    return merged[:top_k], warnings
+
+
+def retrieve_documents(question: str, top_k: int) -> list[Document]:
+    documents, _ = retrieve_documents_with_warnings(question, top_k)
+    return documents
 
 
 def format_documents(documents) -> str:
@@ -183,21 +195,24 @@ def ask_question(question: str, top_k: int = RETRIEVER_TOP_K) -> dict:
     if not has_vectorstore and not has_raw_documents:
         raise FileNotFoundError("知识库为空，请先构建知识库。")
 
-    docs = retrieve_documents(question, top_k)
+    docs, warnings = retrieve_documents_with_warnings(question, top_k)
     if not docs:
         return {
             "answer": "根据当前知识库无法确定。",
             "sources": [],
+            "warnings": warnings,
         }
 
     prompt = ChatPromptTemplate.from_template(PROMPT_TEMPLATE)
     prompt_value = prompt.invoke({"context": format_documents(docs), "question": question})
     try:
         answer = generate_with_ollama(prompt_value.to_string())
-    except Exception:
+    except Exception as exc:
+        warnings.append(f"Ollama 生成失败，已使用本地引用片段生成兜底回答：{exc}")
         answer = generate_fallback_answer(question, docs)
 
     return {
         "answer": answer,
         "sources": docs,
+        "warnings": warnings,
     }
