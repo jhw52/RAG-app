@@ -1,0 +1,27 @@
+# Python cache and local runtime files
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Local environments
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Streamlit local settings
+.streamlit/
+
+# Generated vector databases
+vectorstore/
+vectorstore_*/
+vectorstore_current.txt
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+~$*
+.DS_Store
+Thumbs.db
