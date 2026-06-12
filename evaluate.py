@@ -8,7 +8,7 @@ from openpyxl.utils import get_column_letter
 import pandas as pd
 
 from config import EVAL_ANSWERS_FILE, EVAL_FILE, EVAL_SCORES_FILE, GENERATION_MODEL, REPORTS_DIR
-from rag_chain import ask_question, generate_with_ollama
+from rag_chain import ask_question, ask_question_optimized, generate_with_ollama
 
 
 NO_RAG_PROMPT_TEMPLATE = """你是一个中文问答助手。
@@ -92,9 +92,21 @@ def score_answer(answer: str, reference_answer: str, error: str) -> dict[str, fl
     }
 
 
-def compare_winner(no_rag_total: float, rag_total: float) -> str:
+def compare_winner(no_rag_total: float, rag_total: float, optimized_rag_total: float | None = None) -> str:
+    if optimized_rag_total is not None:
+        scores = {
+            "非RAG": no_rag_total,
+            "基础RAG": rag_total,
+            "优化RAG": optimized_rag_total,
+        }
+        best_name = max(scores, key=scores.get)
+        best_score = scores[best_name]
+        if sum(1 for score in scores.values() if abs(score - best_score) <= 1) >= 2:
+            return "持平"
+        return best_name
+
     if rag_total - no_rag_total > 1:
-        return "RAG"
+        return "基础RAG"
     if no_rag_total - rag_total > 1:
         return "非RAG"
     return "持平"
@@ -106,6 +118,7 @@ def build_answer_row(
     reference_answer: str,
     no_rag_answer: str,
     rag_answer: str,
+    optimized_rag_answer: str,
 ) -> dict[str, object]:
     return {
         "question_id": question_id,
@@ -113,6 +126,7 @@ def build_answer_row(
         "reference_answer": reference_answer,
         "no_rag_answer": no_rag_answer,
         "rag_answer": rag_answer,
+        "optimized_rag_answer": optimized_rag_answer,
     }
 
 
@@ -121,14 +135,22 @@ def build_score_row(
     reference_answer: str,
     no_rag_answer: str,
     rag_answer: str,
+    optimized_rag_answer: str,
     no_rag_elapsed: float,
     rag_elapsed: float,
+    optimized_rag_elapsed: float,
     no_rag_error: str,
     rag_error: str,
+    optimized_rag_error: str,
 ) -> dict[str, object]:
     no_rag_score = score_answer(no_rag_answer, reference_answer, no_rag_error)
     rag_score = score_answer(rag_answer, reference_answer, rag_error)
+    optimized_rag_score = score_answer(optimized_rag_answer, reference_answer, optimized_rag_error)
     score_diff = round(rag_score["total_score"] - no_rag_score["total_score"], 2)
+    optimized_score_diff = round(
+        optimized_rag_score["total_score"] - rag_score["total_score"],
+        2,
+    )
 
     return {
         "question_id": question_id,
@@ -136,28 +158,44 @@ def build_score_row(
         "reference_answer_length": len(text_units(reference_answer)),
         "no_rag_answer_length": len(text_units(no_rag_answer)),
         "rag_answer_length": len(text_units(rag_answer)),
+        "optimized_rag_answer_length": len(text_units(optimized_rag_answer)),
         "no_rag_elapsed_seconds": no_rag_elapsed,
         "rag_elapsed_seconds": rag_elapsed,
+        "optimized_rag_elapsed_seconds": optimized_rag_elapsed,
         "no_rag_precision": no_rag_score["precision"],
         "rag_precision": rag_score["precision"],
+        "optimized_rag_precision": optimized_rag_score["precision"],
         "no_rag_reference_recall": no_rag_score["recall"],
         "rag_reference_recall": rag_score["recall"],
+        "optimized_rag_reference_recall": optimized_rag_score["recall"],
         "no_rag_overlap_f1": no_rag_score["f1"],
         "rag_overlap_f1": rag_score["f1"],
+        "optimized_rag_overlap_f1": optimized_rag_score["f1"],
         "no_rag_accuracy_score": no_rag_score["accuracy_score"],
         "rag_accuracy_score": rag_score["accuracy_score"],
+        "optimized_rag_accuracy_score": optimized_rag_score["accuracy_score"],
         "no_rag_coverage_score": no_rag_score["coverage_score"],
         "rag_coverage_score": rag_score["coverage_score"],
+        "optimized_rag_coverage_score": optimized_rag_score["coverage_score"],
         "no_rag_consistency_score": no_rag_score["consistency_score"],
         "rag_consistency_score": rag_score["consistency_score"],
+        "optimized_rag_consistency_score": optimized_rag_score["consistency_score"],
         "no_rag_clarity_score": no_rag_score["clarity_score"],
         "rag_clarity_score": rag_score["clarity_score"],
+        "optimized_rag_clarity_score": optimized_rag_score["clarity_score"],
         "no_rag_total_score": no_rag_score["total_score"],
         "rag_total_score": rag_score["total_score"],
+        "optimized_rag_total_score": optimized_rag_score["total_score"],
         "score_diff": score_diff,
-        "winner": compare_winner(no_rag_score["total_score"], rag_score["total_score"]),
+        "optimized_score_diff": optimized_score_diff,
+        "winner": compare_winner(
+            no_rag_score["total_score"],
+            rag_score["total_score"],
+            optimized_rag_score["total_score"],
+        ),
         "no_rag_error": no_rag_error,
         "rag_error": rag_error,
+        "optimized_rag_error": optimized_rag_error,
         "scoring_method": SCORING_METHOD,
     }
 
@@ -168,33 +206,46 @@ def humanize_column(column: str) -> str:
         "question": "问题",
         "reference_answer": "示例回答",
         "no_rag_answer": "未经过 RAG 的回答",
-        "rag_answer": "经过 RAG 的回答",
+        "rag_answer": "基础 RAG 回答",
+        "optimized_rag_answer": "优化 Prompt RAG 回答",
         "generation_model": "生成模型",
         "reference_answer_length": "示例回答长度",
         "no_rag_answer_length": "非 RAG 回答长度",
-        "rag_answer_length": "RAG 回答长度",
+        "rag_answer_length": "基础 RAG 回答长度",
+        "optimized_rag_answer_length": "优化 RAG 回答长度",
         "no_rag_elapsed_seconds": "非 RAG 耗时(秒)",
-        "rag_elapsed_seconds": "RAG 耗时(秒)",
+        "rag_elapsed_seconds": "基础 RAG 耗时(秒)",
+        "optimized_rag_elapsed_seconds": "优化 RAG 耗时(秒)",
         "no_rag_precision": "非 RAG 精确率",
-        "rag_precision": "RAG 精确率",
+        "rag_precision": "基础 RAG 精确率",
+        "optimized_rag_precision": "优化 RAG 精确率",
         "no_rag_reference_recall": "非 RAG 参考召回率",
-        "rag_reference_recall": "RAG 参考召回率",
+        "rag_reference_recall": "基础 RAG 参考召回率",
+        "optimized_rag_reference_recall": "优化 RAG 参考召回率",
         "no_rag_overlap_f1": "非 RAG 重合 F1",
-        "rag_overlap_f1": "RAG 重合 F1",
+        "rag_overlap_f1": "基础 RAG 重合 F1",
+        "optimized_rag_overlap_f1": "优化 RAG 重合 F1",
         "no_rag_accuracy_score": "非 RAG 准确性分",
-        "rag_accuracy_score": "RAG 准确性分",
+        "rag_accuracy_score": "基础 RAG 准确性分",
+        "optimized_rag_accuracy_score": "优化 RAG 准确性分",
         "no_rag_coverage_score": "非 RAG 覆盖率分",
-        "rag_coverage_score": "RAG 覆盖率分",
+        "rag_coverage_score": "基础 RAG 覆盖率分",
+        "optimized_rag_coverage_score": "优化 RAG 覆盖率分",
         "no_rag_consistency_score": "非 RAG 一致性分",
-        "rag_consistency_score": "RAG 一致性分",
+        "rag_consistency_score": "基础 RAG 一致性分",
+        "optimized_rag_consistency_score": "优化 RAG 一致性分",
         "no_rag_clarity_score": "非 RAG 清晰度分",
-        "rag_clarity_score": "RAG 清晰度分",
+        "rag_clarity_score": "基础 RAG 清晰度分",
+        "optimized_rag_clarity_score": "优化 RAG 清晰度分",
         "no_rag_total_score": "非 RAG 综合分",
-        "rag_total_score": "RAG 综合分",
-        "score_diff": "RAG 领先分",
+        "rag_total_score": "基础 RAG 综合分",
+        "optimized_rag_total_score": "优化 RAG 综合分",
+        "score_diff": "基础 RAG 领先非 RAG",
+        "optimized_score_diff": "优化 RAG 领先基础 RAG",
         "winner": "胜出",
         "no_rag_error": "非 RAG 错误",
-        "rag_error": "RAG 错误",
+        "rag_error": "基础 RAG 错误",
+        "optimized_rag_error": "优化 RAG 错误",
         "scoring_method": "评分方法",
     }
     return names.get(column, column)
@@ -220,6 +271,7 @@ def workbook_column_widths(fieldnames: list[str], rows: list[dict[str, object]],
         "reference_answer": 44,
         "no_rag_answer": 54,
         "rag_answer": 54,
+        "optimized_rag_answer": 54,
         "scoring_method": 42,
     }
     widths = {}
@@ -325,26 +377,55 @@ def run_evaluation(limit: int | None = None) -> None:
             rag_error = str(exc)
         rag_elapsed = round(time.perf_counter() - rag_start, 2)
 
-        answer_rows.append(build_answer_row(question_id, question, reference_answer, no_rag_answer, rag_answer))
+        optimized_rag_start = time.perf_counter()
+        try:
+            optimized_rag_result = ask_question_optimized(question)
+            optimized_rag_answer = optimized_rag_result["answer"]
+            optimized_rag_error = ""
+        except Exception as exc:
+            optimized_rag_answer = ""
+            optimized_rag_error = str(exc)
+        optimized_rag_elapsed = round(time.perf_counter() - optimized_rag_start, 2)
+
+        answer_rows.append(
+            build_answer_row(
+                question_id,
+                question,
+                reference_answer,
+                no_rag_answer,
+                rag_answer,
+                optimized_rag_answer,
+            )
+        )
         score_rows.append(
             build_score_row(
                 question_id,
                 reference_answer,
                 no_rag_answer,
                 rag_answer,
+                optimized_rag_answer,
                 no_rag_elapsed,
                 rag_elapsed,
+                optimized_rag_elapsed,
                 no_rag_error,
                 rag_error,
+                optimized_rag_error,
             )
         )
 
     write_excel(
         EVAL_ANSWERS_FILE,
         "问答结果",
-        ["question_id", "question", "reference_answer", "no_rag_answer", "rag_answer"],
+        [
+            "question_id",
+            "question",
+            "reference_answer",
+            "no_rag_answer",
+            "rag_answer",
+            "optimized_rag_answer",
+        ],
         answer_rows,
-        {"question", "reference_answer", "no_rag_answer", "rag_answer"},
+        {"question", "reference_answer", "no_rag_answer", "rag_answer", "optimized_rag_answer"},
     )
     write_excel(
         EVAL_SCORES_FILE,
@@ -355,32 +436,44 @@ def run_evaluation(limit: int | None = None) -> None:
             "reference_answer_length",
             "no_rag_answer_length",
             "rag_answer_length",
+            "optimized_rag_answer_length",
             "no_rag_elapsed_seconds",
             "rag_elapsed_seconds",
+            "optimized_rag_elapsed_seconds",
             "no_rag_precision",
             "rag_precision",
+            "optimized_rag_precision",
             "no_rag_reference_recall",
             "rag_reference_recall",
+            "optimized_rag_reference_recall",
             "no_rag_overlap_f1",
             "rag_overlap_f1",
+            "optimized_rag_overlap_f1",
             "no_rag_accuracy_score",
             "rag_accuracy_score",
+            "optimized_rag_accuracy_score",
             "no_rag_coverage_score",
             "rag_coverage_score",
+            "optimized_rag_coverage_score",
             "no_rag_consistency_score",
             "rag_consistency_score",
+            "optimized_rag_consistency_score",
             "no_rag_clarity_score",
             "rag_clarity_score",
+            "optimized_rag_clarity_score",
             "no_rag_total_score",
             "rag_total_score",
+            "optimized_rag_total_score",
             "score_diff",
+            "optimized_score_diff",
             "winner",
             "no_rag_error",
             "rag_error",
+            "optimized_rag_error",
             "scoring_method",
         ],
         score_rows,
-        {"scoring_method", "no_rag_error", "rag_error"},
+        {"scoring_method", "no_rag_error", "rag_error", "optimized_rag_error"},
     )
 
     print(f"评测完成：{len(answer_rows)} 条记录")

@@ -9,7 +9,7 @@ from docx import Document as DocxDocument
 
 from config import BASE_DIR, RAW_DATA_DIR, REPORTS_DIR, SUPPORTED_EXTENSIONS, ensure_project_dirs
 from ingest import build_vectorstore, list_source_files
-from rag_chain import ask_question
+from rag_chain import ask_question_optimized
 
 
 st.set_page_config(page_title="本地 RAG 文档问答系统", layout="wide")
@@ -343,6 +343,7 @@ st.markdown(
 
 st.title("RAG专业文档问答")
 st.caption("基于 Conda + Python + LangChain + ChromaDB + Streamlit + Ollama")
+st.info("当前问答模式：Prompt Engineering 优化 RAG。基础 RAG 与非 RAG 方案保留在评测模块中作为对照组。")
 
 with st.sidebar:
     st.header("知识库管理")
@@ -426,7 +427,7 @@ if st.button("开始问答", type="primary"):
     else:
         try:
             with st.spinner("正在检索知识库并调用本地大模型生成答案..."):
-                result = ask_question(question.strip())
+                result = ask_question_optimized(question.strip())
             record = {
                 "index": len(st.session_state.qa_history) + 1,
                 "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
