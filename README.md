@@ -1,6 +1,6 @@
 # 本地 RAG 专业文档问答系统
 
-本项目是《Ollama 大模型部署与 NLP 应用》课程设计的程序部分，采用 Conda、Python、LangChain、ChromaDB、Streamlit 和 Ollama 实现本地专业文档问答。
+本项目是《Ollama 大模型部署与 NLP 应用》的程序部分，采用 Conda、Python、LangChain、ChromaDB、Streamlit 和 Ollama 实现本地专业文档问答。
 
 ## 1. 环境准备
 
